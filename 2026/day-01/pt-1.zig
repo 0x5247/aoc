@@ -32,9 +32,7 @@ pub fn main(init: std.process.Init) !void {
             num_str.len += 1;
             std.debug.assert(num_str.len <= 64);
             num_str[num_str.len - 1] = c;
-        } else {
-            if (num_str.len == 0) continue;
-
+        } else if (num_str.len != 0) {
             const num = try std.fmt.parseInt(u32, num_str, 10);
             try ids.put(arena, num, (ids.get(num) orelse 0) + 1);
             num_str.len = 0;
@@ -43,27 +41,30 @@ pub fn main(init: std.process.Init) !void {
 
     if (ids.count() == 0) return;
 
+    var top: [3][2]u32 = @splat(.{ 0, 0 });
+
     {
-        var ent = ids.entries;
+        var iter = ids.iterator();
 
-        const SortCtx = struct {
-            arr: std.MultiArrayList(ArrayHashMap(u32, u32).Data),
+        while (iter.next()) |ent| {
+            const key = ent.key_ptr.*;
+            const value = ent.value_ptr.*;
 
-            pub fn lessThan(ctx: @This(), a_idx: usize, b_idx: usize) bool {
-                const a = ctx.arr.items(.value)[a_idx];
-                const b = ctx.arr.items(.value)[b_idx];
-
-                return a > b;
+            if (top[0][1] <= value) {
+                top[2] = top[1];
+                top[1] = top[0];
+                top[0] = .{ key, value };
+            } else if (top[1][1] <= value) {
+                top[2] = top[1];
+                top[1] = .{ key, value };
+            } else if (top[2][1] <= value) {
+                top[2] = .{ key, value };
             }
-        };
-
-        const sort_ctx: SortCtx = .{ .arr = ent };
-        ent.sort(sort_ctx);
-
-        const answer = ent.items(.key)[0] * ent.items(.key)[1] * ent.items(.key)[2];
-
-        try stdout.interface.print("answer: {d}\n", .{answer});
+        }
     }
+
+    const answer = top[0][0] * top[1][0] * top[2][0];
+    try stdout.interface.print("answer: {d}\n", .{answer});
 
     try stdout.flush();
 }
