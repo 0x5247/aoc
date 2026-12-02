@@ -33,11 +33,15 @@ pub fn main(init: std.process.Init) !void {
             std.debug.assert(num_str.len <= 64);
             num_str[num_str.len - 1] = c;
         } else {
+            if (num_str.len == 0) continue;
+
             const num = try std.fmt.parseInt(u32, num_str, 10);
             try ids.put(arena, num, (ids.get(num) orelse 0) + 1);
             num_str.len = 0;
         }
     }
+
+    if (ids.count() == 0) return;
 
     {
         var ent = ids.entries;
