@@ -21,11 +21,12 @@ pub fn main(init: std.process.Init) !void {
 
         if (std.mem.findScalar(u8, pattern, c) == null) continue;
 
-        if (c == pattern[pos%pattern.len]) pos += 1;
-
-        while (c != pattern[pos%pattern.len]) {
-            pos += 1;
+        if (c == pattern[pos % pattern.len]) {
+            pos += pattern.len;
+            continue;
         }
+
+        while (c != pattern[pos % pattern.len]) pos += 1;
     }
 
     try stdout.interface.print("answer: {d}\n", .{pos});
