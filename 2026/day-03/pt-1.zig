@@ -1,7 +1,7 @@
 const std = @import("std");
 
 const Map = struct {
-    area: [*]Surface,
+    area: [*]const Surface,
     len: usize,
 
     pub const Surface = enum(u8) {
@@ -81,7 +81,7 @@ fn countSquares(map: Map, row_trees_buffer: [*]usize) usize {
     var row_trees: []usize = &.{};
     row_trees.ptr = row_trees_buffer;
 
-    var pos: Map.Pos = .{ .x = 0, .y = 0 };
+    var pos: Map.Pos = .new(0, 0);
     while (pos.y < map.len) {
         defer {
             pos.y += 1;
