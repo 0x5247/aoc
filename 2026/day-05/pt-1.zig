@@ -9,119 +9,119 @@ pub fn main() !void {
     const io = io_impl.io();
     const fba = fba_impl.allocator();
 
-    var stdin = std.Io.File.reader(.stdin(), io, try fba.alloc(u8, 4096));
     var stdout = std.Io.File.writer(.stdout(), io, try fba.alloc(u8, 4096));
 
-    const input_buffer = try fba.alloc(u8, 128);
-    var in_len: usize = 0;
+    const buttons = blk: {
+        const stdin: std.Io.File = .stdin();
 
-    while (true) {
-        const c = stdin.interface.takeByte() catch |err| {
-            if (err == error.EndOfStream) break;
-            return err;
-        };
+        const buf = fba_impl.buffer[fba_impl.end_index..];
+        const len = try stdin.readPositionalAll(io, buf, 0);
 
-        if (std.ascii.isWhitespace(c)) {
-            continue;
+        fba_impl.end_index += len;
+
+        const raw_input = buf[0..len];
+
+        var btn_list: std.ArrayList(Button) = .empty;
+
+        var off: usize = 0;
+        while (off < len) {
+            const start = std.mem.findScalarPos(u8, raw_input, off, '[') orelse break;
+            const end = std.mem.findScalarPos(u8, raw_input, off, ']') orelse break;
+
+            off = end + 1;
+
+            try btn_list.append(fba, try .parse(raw_input[start + 1..end]));
         }
 
-        input_buffer[in_len] = c;
-        in_len += 1;
-    }
+        break :blk try btn_list.toOwnedSlice(fba);
+    };
 
-    const input = input_buffer[0..in_len];
-    const cook_time = try calculate(fba, input);
+    const cook_time = try calculate(fba, buttons);
 
     try stdout.interface.print("answer: {d}\n", .{cook_time});
     try stdout.flush();
 }
 
-fn calculate(allocator: std.mem.Allocator, input_str: []const u8) !usize {
-    var iter0: ButtonsIterator = .{ .input_str = input_str };
-    var iter1: ButtonsIterator = .{ .input_str = input_str };
-    var iter2: ButtonsIterator = .{ .input_str = input_str };
+fn calculate(allocator: std.mem.Allocator, buttons: []const Button) !usize {
+    var total: usize = 0;
 
-    var arr: std.ArrayList(usize) = .empty;
-    defer arr.deinit(allocator);
+    var set: std.AutoHashMapUnmanaged(usize, void) = .empty;
+    defer set.deinit(allocator);
 
-    while (iter0.next()) |btn0| {
-        defer iter1.offset = 0;
+    for (buttons) |btn0| {
+        for (buttons) |btn1| {
+            for (buttons) |btn2| {
+                var num: usize = 0;
 
-        while (iter1.next()) |btn1| {
-            defer iter2.offset = 0;
+                num = try btn0.push(num);
+                num = try btn1.push(num);
+                num = try btn2.push(num);
 
-            while (iter2.next()) |btn2| {
-                var cur: usize = 0;
-
-                try pushButton(btn0, &cur);
-                try pushButton(btn1, &cur);
-                try pushButton(btn2, &cur);
-
-                if (std.mem.findScalar(usize, arr.items, cur)) |_| {} else {
-                    try arr.append(allocator, cur);
-                }
+                try set.put(allocator, num, {});
             }
         }
     }
 
-    var cook_time: usize = 0;
+    var iter = set.keyIterator();
 
-    for (arr.items) |n| {
-        cook_time += n;
+    while (iter.next()) |num| {
+        total += num.*;
     }
 
-    return cook_time;
+    return total;
 }
 
-const ButtonsIterator = struct {
-    input_str: []const u8,
-    offset: usize = 0,
+const Button = union(enum) {
+    append: []const u8,
+    multiply: usize,
+    divide: usize,
+    replace: [2]u8,
+    octal,
+    backspace,
 
-    pub fn next(this: *@This()) ?[]const u8 {
-        if (this.input_str.len <= this.offset) return null;
-
-        const start = std.mem.findScalarPos(u8, this.input_str, this.offset, '[') orelse return null;
-        const end = std.mem.findScalarPos(u8, this.input_str, this.offset, ']') orelse return null;
-
-        this.offset = end + 1;
-
-        return this.input_str[start + 1..end];
-    }
-};
-
-fn pushButton(button: []const u8, cur: *usize) !void {
-    var buffer: [64]u8 = undefined;
-
-    if (std.mem.eql(u8, button, "oct")) {
-        const len = std.fmt.printInt(&buffer, cur.*, 8, .lower, .{});
-        const octal_str = buffer[0..len];
-
-        cur.* = std.fmt.parseUnsigned(usize, octal_str, 10) catch unreachable;
-    } else if (std.mem.eql(u8, button, "bksp")) {
-        cur.* = @divFloor(cur.*, 10);
-    } else if (std.mem.find(u8, button, "->")) |_| {
-        const len = std.fmt.printInt(&buffer, cur.*, 10, .lower, .{});
-        const cur_str = buffer[0..len];
-
-        std.mem.replaceScalar(u8, cur_str, button[0], button[3]);
-
-        cur.* = std.fmt.parseUnsigned(usize, cur_str, 10) catch unreachable;
-    } else {
-        switch (button[0]) {
-            '*' => {
-                const n = try std.fmt.parseUnsigned(usize, button[1..], 10);
-                cur.* *= n;
-            },
-            '/' => {
-                const n = try std.fmt.parseUnsigned(usize, button[1..], 10);
-                cur.* = @divFloor(cur.*, n);
-            },
-            else => {
-                const len = std.fmt.printInt(&buffer, cur.*, 10, .lower, .{});
-                @memcpy(buffer[len..][0..button.len], button);
-
-                cur.* = try std.fmt.parseUnsigned(usize, buffer[0..len + button.len], 10);
-            },
+    pub fn parse(str: []const u8) !Button {
+        if (std.mem.eql(u8, str, "oct")) {
+            return .octal;
+        } else if (std.mem.eql(u8, str, "bksp")) {
+            return .backspace;
+        } else if (std.mem.find(u8, str, "->")) |_| {
+            return .{ .replace = .{ str[0], str[3] } };
+        } else if (str[0] == '*') {
+            return .{ .multiply = try std.fmt.parseUnsigned(usize, str[1..], 10) };
+        } else if (str[0] == '/') {
+            return .{ .divide = try std.fmt.parseUnsigned(usize, str[1..], 10) };
+        } else {
+            return .{ .append = str };
         }
     }
-}
+
+    pub fn push(this: Button, num: usize) !usize {
+        var buffer: [64]u8 = undefined;
+
+        return switch (this) {
+            .append => |str| blk: {
+                const len = std.fmt.printInt(&buffer, num, 10, .lower, .{});
+                @memcpy(buffer[len..][0..str.len], str);
+
+                break :blk try std.fmt.parseUnsigned(usize, buffer[0..len + str.len], 10);
+            },
+            .multiply => |n| num * n,
+            .divide => |n| @divFloor(num, n),
+            .replace => |ab| blk: {
+                const len = std.fmt.printInt(&buffer, num, 10, .lower, .{});
+                const num_str = buffer[0..len];
+
+                std.mem.replaceScalar(u8, num_str, ab[0], ab[1]);
+
+                break :blk std.fmt.parseUnsigned(usize, num_str, 10) catch unreachable;
+            },
+            .octal => blk: {
+                const len = std.fmt.printInt(&buffer, num, 8, .lower, .{});
+                const octal_str = buffer[0..len];
+
+                break :blk std.fmt.parseUnsigned(usize, octal_str, 10) catch unreachable;
+            },
+            .backspace => @divFloor(num, 10),
+        };
+    }
+};
